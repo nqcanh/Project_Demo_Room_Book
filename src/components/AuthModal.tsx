@@ -8,12 +8,11 @@ interface AuthModalProps {
   onAuthenticated: () => void;
 }
 
-export function AuthModal({
-  open,
+function AuthModalContent({
   initialMode = "signin",
   onClose,
   onAuthenticated,
-}: AuthModalProps) {
+}: Omit<AuthModalProps, "open">) {
   const [mode, setMode] = useState<"signin" | "signup">(initialMode);
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -22,23 +21,12 @@ export function AuthModal({
   const [info, setInfo] = useState("");
 
   useEffect(() => {
-    if (open) {
-      setMode(initialMode);
-      setError("");
-      setInfo("");
-    }
-  }, [open, initialMode]);
-
-  useEffect(() => {
-    if (!open) return;
     function onKeyDown(e: KeyboardEvent) {
       if (e.key === "Escape") onClose();
     }
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [open, onClose]);
-
-  if (!open) return null;
+  }, [onClose]);
 
   async function handleSubmit(e: FormEvent) {
     e.preventDefault();
@@ -243,4 +231,9 @@ export function AuthModal({
       </div>
     </div>
   );
+}
+
+export function AuthModal({ open, ...rest }: AuthModalProps) {
+  if (!open) return null;
+  return <AuthModalContent key={rest.initialMode ?? "signin"} {...rest} />;
 }
