@@ -10,9 +10,16 @@ import {
 } from "../../lib/supabase-server.ts";
 
 export function createMyBookingsHandler(deps: {
-  repo: BookingsRepository;
+  repo?: BookingsRepository;
+  getRepo?: (authHeader?: string) => BookingsRepository;
   authenticateBearer: (authHeader?: string) => Promise<AuthenticatedUser | null>;
 }) {
+  const resolveRepo = (authHeader?: string): BookingsRepository => {
+    if (deps.getRepo) return deps.getRepo(authHeader);
+    if (deps.repo) return deps.repo;
+    return createSupabaseBookingsRepository(authHeader);
+  };
+
   return async function handleMyBookings(
     req: ApiRequestLike,
     res: ApiResponseLike,
@@ -22,15 +29,14 @@ export function createMyBookingsHandler(deps: {
       return;
     }
     try {
-      const user = await deps.authenticateBearer(
-        firstString(req.headers.authorization),
-      );
+      const authHeader = firstString(req.headers.authorization);
+      const user = await deps.authenticateBearer(authHeader);
       if (!user) {
         res.status(401).json({ error: "Vui lòng đăng nhập để xem lịch của bạn." });
         return;
       }
 
-      const rows = await deps.repo.listBookingsByUser(user.id);
+      const rows = await resolveRepo(authHeader).listBookingsByUser(user.id);
       const result: MyBookingDto[] = rows.map((row) => ({
         id: row.id,
         roomId: row.room_id,
@@ -50,6 +56,6 @@ export function createMyBookingsHandler(deps: {
 }
 
 export default createMyBookingsHandler({
-  repo: createSupabaseBookingsRepository(),
+  getRepo: (authHeader) => createSupabaseBookingsRepository(authHeader),
   authenticateBearer,
 });

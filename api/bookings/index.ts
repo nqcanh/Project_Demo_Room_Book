@@ -27,17 +27,24 @@ function isPgExclusionViolation(err: unknown): boolean {
 }
 
 export function createBookingsHandler(deps: {
-  repo: BookingsRepository;
+  repo?: BookingsRepository;
+  getRepo?: (authHeader?: string) => BookingsRepository;
   authenticateBearer: (authHeader?: string) => Promise<AuthenticatedUser | null>;
   now?: () => Date;
 }) {
   const getNow = deps.now ?? (() => new Date());
+  const resolveRepo = (authHeader?: string): BookingsRepository => {
+    if (deps.getRepo) return deps.getRepo(authHeader);
+    if (deps.repo) return deps.repo;
+    return createSupabaseBookingsRepository(authHeader);
+  };
 
   return async function handleBookings(
     req: ApiRequestLike,
     res: ApiResponseLike,
   ) {
     const authHeader = firstString(req.headers.authorization);
+    const repo = resolveRepo(authHeader);
 
     if (req.method === "GET") {
       try {
@@ -52,9 +59,19 @@ export function createBookingsHandler(deps: {
         const roomIdParam = firstString(req.query.roomId);
         const roomFilter =
           roomIdParam && roomIdParam !== "all" ? roomIdParam : undefined;
-        const user = await deps.authenticateBearer(authHeader);
 
-        const rows = await deps.repo.listActiveBookingsInWindow(
+        if (repo.listPublicSchedule) {
+          const result = await repo.listPublicSchedule(
+            range.dayStartIso,
+            range.dayEndIso,
+            roomFilter,
+          );
+          res.status(200).json(result);
+          return;
+        }
+
+        const user = await deps.authenticateBearer(authHeader);
+        const rows = await repo.listActiveBookingsInWindow(
           range.dayStartIso,
           range.dayEndIso,
           roomFilter,
@@ -105,14 +122,13 @@ export function createBookingsHandler(deps: {
           return;
         }
 
-        const room = await deps.repo.findRoomById(validation.value.roomId);
+        const room = await repo.findRoomById(validation.value.roomId);
         if (!room) {
           res.status(400).json({ error: "Phòng học không tồn tại." });
           return;
         }
 
-        // Pre-check overlap cleanly before relying on DB exclusion constraint for concurrent races
-        const existing = await deps.repo.listActiveBookingsInWindow(
+        const existing = await repo.listActiveBookingsInWindow(
           validation.value.startAtIso,
           validation.value.endAtIso,
           room.id,
@@ -132,7 +148,7 @@ export function createBookingsHandler(deps: {
           return;
         }
 
-        const inserted = await deps.repo.insertBooking({
+        const inserted = await repo.insertBooking({
           roomId: room.id,
           userId: user.id,
           title: validation.value.title,
@@ -170,6 +186,6 @@ export function createBookingsHandler(deps: {
 }
 
 export default createBookingsHandler({
-  repo: createSupabaseBookingsRepository(),
+  getRepo: (authHeader) => createSupabaseBookingsRepository(authHeader),
   authenticateBearer,
 });
