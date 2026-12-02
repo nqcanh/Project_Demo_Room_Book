@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   formatDateHoChiMinh,
   formatTimeHoChiMinh,
@@ -23,8 +23,11 @@ interface ScheduleViewProps {
   onSelectRoom: (id: string) => void;
   currentUserEmail: string | null;
   onRequireAuth: () => void;
-  openBookingSignal?: number;
+  tab?: "schedule" | "mine";
+  onTabChange?: (tab: "schedule" | "mine") => void;
   initialTab?: "schedule" | "mine";
+  externalBookingOpen?: boolean;
+  onExternalBookingClose?: () => void;
 }
 
 const HOURS = [7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20];
@@ -48,10 +51,25 @@ export function ScheduleView({
   onSelectRoom,
   currentUserEmail,
   onRequireAuth,
-  openBookingSignal = 0,
+  tab: controlledTab,
+  onTabChange,
   initialTab = "schedule",
+  externalBookingOpen = false,
+  onExternalBookingClose,
 }: ScheduleViewProps) {
-  const [tab, setTab] = useState<"schedule" | "mine">(initialTab);
+  const [localTab, setLocalTab] = useState<"schedule" | "mine">(initialTab);
+  const tab = controlledTab ?? localTab;
+  const setTab = useCallback(
+    (next: "schedule" | "mine") => {
+      if (onTabChange) {
+        onTabChange(next);
+      } else {
+        setLocalTab(next);
+      }
+    },
+    [onTabChange],
+  );
+
   const [selectedDate, setSelectedDate] = useState(() => getTodayHoChiMinh());
   const [rooms, setRooms] = useState<Room[]>([]);
   const [bookings, setBookings] = useState<PublicBookingDto[]>([]);
@@ -60,7 +78,6 @@ export function ScheduleView({
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
-  const [dismissedSignal, setDismissedSignal] = useState(0);
   const [localModalOpen, setLocalModalOpen] = useState(false);
   const [modalPrefill, setModalPrefill] = useState<{
     roomId: string;
@@ -69,27 +86,47 @@ export function ScheduleView({
   const [confirmCancelId, setConfirmCancelId] = useState<string | null>(null);
   const [cancellingId, setCancellingId] = useState<string | null>(null);
 
+  const onRequireAuthRef = useRef(onRequireAuth);
+  useEffect(() => {
+    onRequireAuthRef.current = onRequireAuth;
+  }, [onRequireAuth]);
+
+  const roomsRef = useRef<Room[]>([]);
+  useEffect(() => {
+    roomsRef.current = rooms;
+  }, [rooms]);
+
+  const activeRequestIdRef = useRef(0);
+
   const loadScheduleData = useCallback(async () => {
+    const reqId = ++activeRequestIdRef.current;
     setLoading(true);
     setError("");
     try {
       const [roomRows, bookingRows] = await Promise.all([
-        fetchRooms(),
+        roomsRef.current.length > 0
+          ? Promise.resolve(roomsRef.current)
+          : fetchRooms(),
         fetchBookings(selectedDate, selectedRoom),
       ]);
-      setRooms(roomRows);
+      if (activeRequestIdRef.current !== reqId) return;
+      if (roomsRef.current.length === 0) setRooms(roomRows);
       setBookings(bookingRows);
       setSnapshotNowMs(Date.now());
     } catch (err) {
+      if (activeRequestIdRef.current !== reqId) return;
       setError(
         err instanceof Error ? err.message : "Không thể tải dữ liệu lịch phòng.",
       );
     } finally {
-      setLoading(false);
+      if (activeRequestIdRef.current === reqId) {
+        setLoading(false);
+      }
     }
   }, [selectedDate, selectedRoom]);
 
   const loadMyBookingsData = useCallback(async () => {
+    const reqId = ++activeRequestIdRef.current;
     if (!currentUserEmail) {
       setMyBookings([]);
       setLoading(false);
@@ -99,16 +136,20 @@ export function ScheduleView({
     setError("");
     try {
       const [roomRows, mine] = await Promise.all([
-        rooms.length > 0 ? Promise.resolve(rooms) : fetchRooms(),
+        roomsRef.current.length > 0
+          ? Promise.resolve(roomsRef.current)
+          : fetchRooms(),
         fetchMyBookings(),
       ]);
-      if (rooms.length === 0) setRooms(roomRows);
+      if (activeRequestIdRef.current !== reqId) return;
+      if (roomsRef.current.length === 0) setRooms(roomRows);
       setMyBookings(mine);
       setSnapshotNowMs(Date.now());
     } catch (err) {
+      if (activeRequestIdRef.current !== reqId) return;
       if (err instanceof ApiError && err.status === 401) {
         setError("Phiên đăng nhập đã hết hạn, vui lòng đăng nhập lại.");
-        onRequireAuth();
+        onRequireAuthRef.current();
       } else {
         setError(
           err instanceof Error
@@ -117,33 +158,29 @@ export function ScheduleView({
         );
       }
     } finally {
-      setLoading(false);
+      if (activeRequestIdRef.current === reqId) {
+        setLoading(false);
+      }
     }
-  }, [currentUserEmail, onRequireAuth, rooms]);
+  }, [currentUserEmail]);
 
   useEffect(() => {
-    let cancelled = false;
-    async function run() {
-      if (tab === "schedule") {
-        await loadScheduleData();
-      } else {
-        await loadMyBookingsData();
-      }
-      if (cancelled) return;
+    if (tab === "schedule") {
+      void loadScheduleData();
+    } else {
+      void loadMyBookingsData();
     }
-    void run();
     return () => {
-      cancelled = true;
+      activeRequestIdRef.current += 1;
     };
   }, [tab, loadScheduleData, loadMyBookingsData]);
 
   const bookingModalOpen =
-    localModalOpen ||
-    (Boolean(currentUserEmail) && openBookingSignal > dismissedSignal);
+    localModalOpen || (Boolean(currentUserEmail) && externalBookingOpen);
 
   function handleOpenBooking(roomId: string, startTime = "09:00") {
     if (!currentUserEmail) {
-      onRequireAuth();
+      onRequireAuthRef.current();
       return;
     }
     setModalPrefill({ roomId, startTime });
@@ -152,12 +189,14 @@ export function ScheduleView({
 
   function handleCloseBookingModal() {
     setLocalModalOpen(false);
-    setDismissedSignal(openBookingSignal);
+    if (externalBookingOpen && onExternalBookingClose) {
+      onExternalBookingClose();
+    }
   }
 
   function handleSwitchToMine() {
     if (!currentUserEmail) {
-      onRequireAuth();
+      onRequireAuthRef.current();
       return;
     }
     setTab("mine");
@@ -174,7 +213,7 @@ export function ScheduleView({
     } catch (err) {
       if (err instanceof ApiError && err.status === 401) {
         setError("Phiên đăng nhập đã hết hạn, vui lòng đăng nhập lại.");
-        onRequireAuth();
+        onRequireAuthRef.current();
       } else {
         setError(
           err instanceof Error ? err.message : "Không thể hủy lịch đặt phòng.",

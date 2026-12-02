@@ -5,15 +5,37 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { AuthModal } from "../src/components/AuthModal";
 import { BookingModal } from "../src/components/BookingModal";
 import { ScheduleView } from "../src/components/ScheduleView";
+import App from "../src/App";
 import { ApiError } from "../src/lib/api";
 import { getDayRangeUtc, getTodayHoChiMinh } from "../lib/booking-rules";
 
-const authMocks = vi.hoisted(() => ({
-  signInWithPassword: vi.fn(),
-  signUp: vi.fn(),
-  signInWithOAuth: vi.fn(),
-  getSession: vi.fn().mockResolvedValue({ data: { session: null } }),
-}));
+const authMocks = vi.hoisted(() => {
+  if (typeof window !== "undefined" && !window.matchMedia) {
+    Object.defineProperty(window, "matchMedia", {
+      writable: true,
+      value: (query: string) => ({
+        matches: false,
+        media: query,
+        onchange: null,
+        addListener: vi.fn(),
+        removeListener: vi.fn(),
+        addEventListener: vi.fn(),
+        removeEventListener: vi.fn(),
+        dispatchEvent: vi.fn(),
+      }),
+    });
+  }
+  return {
+    signInWithPassword: vi.fn(),
+    signUp: vi.fn(),
+    signInWithOAuth: vi.fn(),
+    signOut: vi.fn().mockResolvedValue({ error: null }),
+    getSession: vi.fn().mockResolvedValue({ data: { session: null } }),
+    onAuthStateChange: vi.fn().mockReturnValue({
+      data: { subscription: { unsubscribe: vi.fn() } },
+    }),
+  };
+});
 
 const apiMocks = vi.hoisted(() => ({
   fetchRooms: vi.fn(),
@@ -221,7 +243,6 @@ describe("ScheduleView", () => {
         onSelectRoom={vi.fn()}
         currentUserEmail={null}
         onRequireAuth={onRequireAuth}
-        openBookingSignal={0}
         initialTab="schedule"
       />,
     );
@@ -242,7 +263,6 @@ describe("ScheduleView", () => {
         onSelectRoom={vi.fn()}
         currentUserEmail="a@fpt.edu.vn"
         onRequireAuth={onRequireAuth}
-        openBookingSignal={0}
         initialTab="schedule"
       />,
     );
@@ -274,7 +294,6 @@ describe("ScheduleView", () => {
         onSelectRoom={vi.fn()}
         currentUserEmail="a@fpt.edu.vn"
         onRequireAuth={onRequireAuth}
-        openBookingSignal={0}
         initialTab="mine"
       />,
     );
@@ -282,5 +301,69 @@ describe("ScheduleView", () => {
     await waitFor(() => {
       expect(onRequireAuth).toHaveBeenCalled();
     });
+  });
+});
+
+describe("App integration regressions", () => {
+  it("does not reopen AuthModal on dismiss after 401 on My Bookings, and does not double-fetch My Bookings", async () => {
+    window.scrollTo = vi.fn();
+    authMocks.getSession.mockResolvedValue({
+      data: { session: { access_token: "tok", user: { email: "a@fpt.edu.vn" } } },
+    });
+    apiMocks.fetchRooms.mockResolvedValue(sampleRooms);
+    apiMocks.fetchBookings.mockResolvedValue([]);
+    apiMocks.fetchMyBookings.mockRejectedValueOnce(new ApiError(401, "Phiên hết hạn"));
+
+    render(<App />);
+
+    await waitFor(() => {
+      expect(screen.getByRole("button", { name: /Menu tài khoản/i })).toBeInTheDocument();
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: /Menu tài khoản/i }));
+    fireEvent.click(screen.getByRole("menuitem", { name: /Lịch của tôi/i }));
+
+    await waitFor(() => {
+      expect(screen.getByRole("dialog", { name: /Đăng nhập sinh viên/i })).toBeInTheDocument();
+    });
+
+    // Closing AuthModal must NOT immediately reopen it
+    fireEvent.click(screen.getByRole("button", { name: /Đóng hộp thoại đăng nhập/i }));
+    expect(screen.queryByRole("dialog", { name: /Đăng nhập sinh viên/i })).not.toBeInTheDocument();
+    expect(apiMocks.fetchMyBookings).toHaveBeenCalledTimes(1);
+  });
+
+  it("does not reopen BookingModal when navigating to My Bookings after closing it", async () => {
+    window.scrollTo = vi.fn();
+    authMocks.getSession.mockResolvedValue({
+      data: { session: { access_token: "tok", user: { email: "a@fpt.edu.vn" } } },
+    });
+    apiMocks.fetchRooms.mockResolvedValue(sampleRooms);
+    apiMocks.fetchBookings.mockResolvedValue([]);
+    apiMocks.fetchMyBookings.mockResolvedValue([]);
+
+    render(<App />);
+
+    await waitFor(() => {
+      expect(screen.getByRole("button", { name: /Menu tài khoản/i })).toBeInTheDocument();
+    });
+
+    // Click Header "Đặt phòng ngay"
+    fireEvent.click(screen.getAllByRole("button", { name: /Đặt phòng ngay/i })[0]);
+    await waitFor(() => {
+      expect(screen.getByRole("dialog", { name: /Tạo lịch đặt phòng/i })).toBeInTheDocument();
+    });
+
+    // Close BookingModal
+    fireEvent.click(screen.getByRole("button", { name: /Đóng hộp thoại đặt phòng/i }));
+    expect(screen.queryByRole("dialog", { name: /Tạo lịch đặt phòng/i })).not.toBeInTheDocument();
+
+    // Navigate to My Bookings via avatar menu -> BookingModal must stay closed
+    fireEvent.click(screen.getByRole("button", { name: /Menu tài khoản/i }));
+    fireEvent.click(screen.getByRole("menuitem", { name: /Lịch của tôi/i }));
+    await waitFor(() => {
+      expect(apiMocks.fetchMyBookings).toHaveBeenCalledTimes(1);
+    });
+    expect(screen.queryByRole("dialog", { name: /Tạo lịch đặt phòng/i })).not.toBeInTheDocument();
   });
 });

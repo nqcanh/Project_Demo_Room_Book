@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import gsap from "gsap";
 import { ScrollTrigger } from "gsap/ScrollTrigger";
 import { features } from "./data";
@@ -200,9 +200,13 @@ function App() {
   const [userEmail, setUserEmail] = useState<string | null>(null);
   const [authModalOpen, setAuthModalOpen] = useState(false);
   const [userMenuOpen, setUserMenuOpen] = useState(false);
-  const [openBookingSignal, setOpenBookingSignal] = useState(0);
+  const [bookingModalRequested, setBookingModalRequested] = useState(false);
   const [scheduleTab, setScheduleTab] = useState<"schedule" | "mine">("schedule");
   const rootRef = useRef<HTMLDivElement>(null);
+
+  const handleRequireAuth = useCallback(() => {
+    setAuthModalOpen(true);
+  }, []);
 
   useEffect(() => {
     if (!isSupabaseConfigured) return;
@@ -295,7 +299,7 @@ function App() {
     if (!userEmail) {
       setAuthModalOpen(true);
     } else {
-      setOpenBookingSignal((n) => n + 1);
+      setBookingModalRequested(true);
     }
     window.scrollTo({ top: 0, behavior: "smooth" });
   }
@@ -775,13 +779,14 @@ function App() {
 
           {view === "schedule" && (
             <ScheduleView
-              key={scheduleTab}
               selectedRoom={room}
               onSelectRoom={setRoom}
               currentUserEmail={userEmail}
-              onRequireAuth={() => setAuthModalOpen(true)}
-              openBookingSignal={openBookingSignal}
-              initialTab={scheduleTab}
+              onRequireAuth={handleRequireAuth}
+              tab={scheduleTab}
+              onTabChange={setScheduleTab}
+              externalBookingOpen={bookingModalRequested}
+              onExternalBookingClose={() => setBookingModalRequested(false)}
             />
           )}
 

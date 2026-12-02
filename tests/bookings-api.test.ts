@@ -68,7 +68,7 @@ function createInMemoryRepo(options?: { simulateRace23P01OnInsert?: number }) {
         throw err;
       }
       const created: StoredBooking = {
-        id: `bk-${bookings.length + 1}`,
+        id: `00000000-0000-4000-8000-${String(bookings.length + 1).padStart(12, "0")}`,
         room_id: input.roomId,
         user_id: input.userId,
         title: input.title,
@@ -251,6 +251,9 @@ describe("RoomBook Vercel API handlers", () => {
       body: { roomId: "a", date: "2026-12-02", startTime: "09:00", endTime: "10:00", title: "Của A" },
     });
 
+    const bk1Id = "00000000-0000-4000-8000-000000000001";
+    const bk2Id = "00000000-0000-4000-8000-000000000002";
+
     // Unauthenticated mine -> 401
     expect((await invokeHandler(mineHandler, { method: "GET" })).status).toBe(401);
 
@@ -258,12 +261,12 @@ describe("RoomBook Vercel API handlers", () => {
     const forbidden = await invokeHandler(cancelHandler, {
       method: "POST",
       headers: { authorization: "Bearer token-b" },
-      query: { id: "bk-1" },
+      query: { id: bk1Id },
     });
     expect(forbidden.status).toBe(403);
     expect(bookings[0].status).toBe("active");
 
-    // Unknown id -> 404
+    // Malformed non-UUID id -> 400 (avoids Postgres 22P02 500)
     expect(
       (
         await invokeHandler(cancelHandler, {
@@ -272,13 +275,24 @@ describe("RoomBook Vercel API handlers", () => {
           query: { id: "unknown-id" },
         })
       ).status,
+    ).toBe(400);
+
+    // Unknown valid UUID -> 404
+    expect(
+      (
+        await invokeHandler(cancelHandler, {
+          method: "POST",
+          headers: { authorization: "Bearer token-a" },
+          query: { id: "00000000-0000-4000-8000-000000000099" },
+        })
+      ).status,
     ).toBe(404);
 
     // Owner cancel -> 200 (soft-cancel)
     const okCancel = await invokeHandler(cancelHandler, {
       method: "POST",
       headers: { authorization: "Bearer token-a" },
-      query: { id: "bk-1" },
+      query: { id: bk1Id },
     });
     expect(okCancel.status).toBe(200);
     expect(bookings[0].status).toBe("cancelled");
@@ -287,7 +301,7 @@ describe("RoomBook Vercel API handlers", () => {
     const forbiddenCancelled = await invokeHandler(cancelHandler, {
       method: "POST",
       headers: { authorization: "Bearer token-b" },
-      query: { id: "bk-1" },
+      query: { id: bk1Id },
     });
     expect(forbiddenCancelled.status).toBe(403);
 
@@ -295,7 +309,7 @@ describe("RoomBook Vercel API handlers", () => {
     const doubleCancel = await invokeHandler(cancelHandler, {
       method: "POST",
       headers: { authorization: "Bearer token-a" },
-      query: { id: "bk-1" },
+      query: { id: bk1Id },
     });
     expect(doubleCancel.status).toBe(409);
 
@@ -316,5 +330,27 @@ describe("RoomBook Vercel API handlers", () => {
     const listA = mineA.data as unknown as Array<Record<string, unknown>>;
     expect(listA.length).toBe(1);
     expect(listA[0].status).toBe("cancelled");
+
+    // Ended booking: non-owner gets 403, owner gets 409
+    const pastNow = () => new Date("2026-12-03T01:00:00.000Z");
+    const lateCancelHandler = createCancelHandler({ repo, authenticateBearer, now: pastNow });
+    expect(
+      (
+        await invokeHandler(lateCancelHandler, {
+          method: "POST",
+          headers: { authorization: "Bearer token-a" },
+          query: { id: bk2Id },
+        })
+      ).status,
+    ).toBe(403);
+    expect(
+      (
+        await invokeHandler(lateCancelHandler, {
+          method: "POST",
+          headers: { authorization: "Bearer token-b" },
+          query: { id: bk2Id },
+        })
+      ).status,
+    ).toBe(409);
   });
 });

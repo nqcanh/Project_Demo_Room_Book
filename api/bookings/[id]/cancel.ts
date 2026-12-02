@@ -9,6 +9,9 @@ import {
   type BookingsRepository,
 } from "../../../lib/supabase-server.ts";
 
+const UUID_PATTERN =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
 export function createCancelHandler(deps: {
   repo: BookingsRepository;
   authenticateBearer: (authHeader?: string) => Promise<AuthenticatedUser | null>;
@@ -37,6 +40,10 @@ export function createCancelHandler(deps: {
       const id = firstString(req.query.id);
       if (!id) {
         res.status(400).json({ error: "Thiếu mã lịch cần hủy." });
+        return;
+      }
+      if (!UUID_PATTERN.test(id)) {
+        res.status(400).json({ error: "Mã lịch không hợp lệ." });
         return;
       }
 
