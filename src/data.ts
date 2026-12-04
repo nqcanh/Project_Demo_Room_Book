@@ -1,52 +1,40 @@
-export const rooms = [
-  { id: "a", name: "Phòng A", capacity: 6, location: "Tầng 2" },
-  { id: "b", name: "Phòng B", capacity: 10, location: "Tầng 2" },
-  { id: "c", name: "Phòng C", capacity: 4, location: "Tầng 3" },
-];
-// Mẫu cố định, không phải kết quả từ API hay lịch đã lưu.
-export const bookings = [
-  { room: "a", hour: 9, title: "Học nhóm React", color: "mint" },
-  { room: "a", hour: 11, title: "Lên ý tưởng", color: "violet" },
-  { room: "b", hour: 10, title: "Team meeting", color: "blue" },
-  { room: "c", hour: 8, title: "Ôn tập cá nhân", color: "sand" },
-];
 export const features = [
   {
     icon: "▦",
     title: "Khám phá phòng học",
     description: "Xem sức chứa và vị trí để chọn không gian phù hợp với nhóm.",
-    rule: "Có minh họa thông tin phòng",
+    rule: "Có thông tin Phòng A, B, C từ hệ thống",
   },
   {
     icon: "◷",
     title: "Xem lịch theo phòng",
     description: "Quan sát lịch trong ngày, lọc theo phòng để lên kế hoạch.",
-    rule: "Có giao diện và bộ lọc dữ liệu mẫu",
+    rule: "Kết nối API theo ngày GMT+7",
   },
   {
     icon: "+",
     title: "Đặt phòng theo giờ",
     description:
       "Chọn phòng, thời gian và mục đích cho buổi học hoặc cuộc họp.",
-    rule: "Dự kiến · Kiểm tra dữ liệu trước khi lưu",
+    rule: "Bước 30 phút · Kiểm tra hợp lệ trước khi lưu",
   },
   {
     icon: "⇄",
     title: "Ngăn lịch chồng chéo",
     description: "Từ chối khi thời gian đặt trùng với lịch đang hoạt động.",
-    rule: "Dự kiến · Hai lịch liền kề được phép",
+    rule: "Khóa trùng ở DB · Hai lịch liền kề được phép",
   },
   {
     icon: "◎",
     title: "Quản lý lịch của tôi",
     description: "Xem lại các lịch đã đặt và hủy khi kế hoạch thay đổi.",
-    rule: "Dự kiến · Chỉ chủ lịch mới được hủy",
+    rule: "Chỉ chủ lịch mới được hủy",
   },
   {
     icon: "◇",
     title: "Lưu lịch đặt phòng",
     description: "Kết nối dữ liệu để lịch vẫn còn khi quay lại ứng dụng.",
-    rule: "Dự kiến · API và database thật",
+    rule: "Supabase Postgres & Vercel API",
   },
 ];
 export const prompts = [
